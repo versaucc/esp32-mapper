@@ -19,7 +19,7 @@ Phase 1 has **not been compiled**. No `arduino-cli` or C++ compiler was on the b
 - Each sketch lives in a folder with the same name as its `.ino`.
 - Per-sketch values go in that sketch's `.ino` (`BUILD_NAME`, `TEST_PANEL_ENABLED`, plus any new per-sketch switch). Everything else goes in `config.h`. No magic numbers in the shared tabs.
 - Put the header comment `// Generated with Claude Code (AI-assisted). Review before use.` at the top of every file you create or change.
-- Add one row per AI session to `docs/ai-use-log.md` in the project root.
+- Add one row per AI session to `ai-use-log.md` in the project root.
 - Where something is ambiguous, pick the most reasonable option, mark it `// ASSUMPTION:`, and list it in your final summary. Don't stop to ask.
 - Keep the web stack (ESPAsyncWebServer + WebSocket). Don't add libraries unless something can't work without one.
 - Don't commit. Don't delete the originals.

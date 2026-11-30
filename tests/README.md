@@ -1,6 +1,7 @@
 # Bench test plan
 
-Run these on the assembled bench (ESP32, RCWL-1601, servo) before the demo.
+Run these on the assembled bench (ESP32, HC-SR04, servo) before the demo. The sketches
+are in `arduino/sonar_mapper/`, and everything is run from the Arduino IDE.
 Save raw data as CSV in `tests/logs/` with the date and test name, for example
 `2026-11-20_distance-accuracy.csv`. Each test has an owner from the subsystem list in
 [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -43,13 +44,14 @@ the sonar time, about 25-30 readings/s.
 **Pass:** at least 20 readings/s on average, with no gap longer than 500 ms during a
 full sweep.
 
-## 4. Demo-mode fallback (owner: web)
+## 4. Reconnect (owner: web)
 
-**Goal:** the page falls back to demo data when the ESP32 is absent, and switches to
-live data when it is present.
+**Goal:** the page shows when the ESP32 is unreachable, and reconnects to live data when
+it comes back, without a page reload.
 
-**Procedure:** open `index.html` with the ESP32 off. Status should say "demo". Power
-the ESP32 and wait up to 3 s. Status should say "live".
+**Procedure:** connect a phone to `sonar-mapper` and open http://192.168.4.1 with the
+mapper on. Turn the mapper off. The status should say "offline, retrying…". Power it on
+again and wait up to 5 s. The status should say "live" again.
 
 **Pass:** both transitions happen without a page reload.
 

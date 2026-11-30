@@ -1,6 +1,6 @@
 # Mechanical
 
-Placeholder. Mounts for the RCWL-1601 on the servo horn, the servo bracket, and the enclosure go here.
+Placeholder. Mounts for the HC-SR04 on the servo horn, the servo bracket, and the enclosure go here.
 
 Owner: `mechanical`
 

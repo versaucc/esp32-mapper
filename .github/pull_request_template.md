@@ -1,6 +1,6 @@
 ## Task / subsystem
 
-<!-- Which subsystem (sonar, servo, net, web, hardware, mechanical, docs, tests)? Link the task issue. -->
+<!-- Which subsystem (sonar, servo, net, web, objects, mechanical, tests)? Link the task issue. -->
 
 Closes #
 
@@ -12,14 +12,15 @@ Closes #
 
 ## How it was tested
 
-- [ ] `pio run` builds locally
+- [ ] Sketch compiles in the Arduino IDE (*Sketch → Verify*) for each sketch changed
+- [ ] Shared core edited only in `arduino/sonar_mapper/sonar_mapper/`, and `sync_common` run
 - [ ] Bench test (describe setup and results, or link a log in `tests/logs/`)
-- [ ] Web UI checked in demo mode (`firmware/data/index.html`) if web files changed
-- [ ] Not applicable (docs / mechanical / hardware only)
+- [ ] Web page checked in a browser if `web_page.h` changed
+- [ ] Not applicable (docs / mechanical only)
 
 ## Review checklist (reviewer)
 
-- [ ] Pins, timing and credentials are in `firmware/include/config.h`, not hard-coded
+- [ ] Pins, timing and credentials are in `config.h`, not hard-coded
 - [ ] No real Wi-Fi passwords committed
 - [ ] New unfinished code is marked `TODO(<subsystem>)`
-- [ ] `docs/ai-use-log.md` updated if an AI tool was used
+- [ ] `ai-use-log.md` updated if an AI tool was used

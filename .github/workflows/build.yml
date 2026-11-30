@@ -5,23 +5,33 @@ on:
   workflow_dispatch:
 
 jobs:
-  firmware:
+  compile:
     runs-on: ubuntu-latest
+    env:
+      FQBN: esp32:esp32:esp32
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
 
-      - name: Cache PlatformIO
-        uses: actions/cache@v4
-        with:
-          path: ~/.platformio
-          key: pio-${{ hashFiles('platformio.ini') }}
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install ESP32Servo
+          arduino-cli lib install --git-url https://github.com/ESP32Async/AsyncTCP.git
+          arduino-cli lib install --git-url https://github.com/ESP32Async/ESPAsyncWebServer.git
 
-      - name: Install PlatformIO
-        run: pip install --upgrade platformio
+      - name: Check shared tabs are in sync
+        run: |
+          bash arduino/sonar_mapper/sync_common.sh
+          git diff --exit-code -- arduino/sonar_mapper/test_R1_accuracy_1sonar
 
-      - name: Build firmware
-        run: pio run
+      - name: Compile main build
+        run: arduino-cli compile --fqbn "$FQBN" arduino/sonar_mapper/sonar_mapper
+
+      - name: Compile R1 test sketch
+        run: arduino-cli compile --fqbn "$FQBN" arduino/sonar_mapper/test_R1_accuracy_1sonar

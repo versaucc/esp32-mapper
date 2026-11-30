@@ -6,7 +6,7 @@ labels: task
 assignees: ""
 ---
 
-**Subsystem:** <!-- sonar / servo / net / web / hardware / mechanical / docs / tests -->
+**Subsystem:** <!-- sonar / servo / net / web / objects / mechanical / tests -->
 
 **Owner:** <!-- teammate responsible -->
 
