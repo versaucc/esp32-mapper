@@ -20,9 +20,13 @@ const char INDEX_HTML[] = R"PAGE(<!doctype html>
   --warn: #d29922;
   --bad: #f85149;
   --panel: #161b22;
+  --s1: #3fb950;     /* sensor 1 colour */
+  --s2: #58a6ff;     /* sensor 2 colour */
 }
 
 * { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -147,6 +151,25 @@ h3 { font-size: 0.95rem; margin: 16px 0 8px; }
   white-space: nowrap;
 }
 
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: var(--s1);
+}
+.swatch.s2 { background: var(--s2); }
+
 .nearest {
   background: var(--panel);
   border-radius: 8px;
@@ -251,6 +274,10 @@ footer code { color: var(--fg); }
         <div id="hint" class="hint">Press Start Sweep to map the room</div>
         <div id="tip" class="tip" hidden></div>
       </div>
+      <div id="legend" class="legend" hidden>
+        <span><i class="swatch"></i>sensor 1: faces the servo angle</span>
+        <span><i class="swatch s2"></i>sensor 2: faces the servo angle + <span id="legend-offset">180</span>°</span>
+      </div>
     </section>
 
     <aside>
@@ -264,7 +291,8 @@ footer code { color: var(--fg); }
         <dt>angle now</dt><dd id="s-angle">–</dd>
         <dt>objects</dt><dd id="s-objects">0</dd>
         <dt>sweeps done</dt><dd id="s-sweeps">0</dd>
-        <dt>no echo</dt><dd id="s-noecho">–</dd>
+        <dt>sensor 1</dt><dd id="s-sensor1">–</dd>
+        <dt id="row-sensor2" hidden>sensor 2</dt><dd id="s-sensor2" hidden>–</dd>
         <dt>last update</dt><dd id="s-age">–</dd>
       </dl>
 
@@ -279,7 +307,7 @@ footer code { color: var(--fg); }
       <h2>Latest readings</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th scope="col">time</th><th scope="col">angle</th><th scope="col">distance</th></tr></thead>
+          <thead><tr><th scope="col">time</th><th scope="col">sensor</th><th scope="col">angle</th><th scope="col">distance</th></tr></thead>
           <tbody id="log-body"></tbody>
         </table>
       </div>
@@ -332,6 +360,7 @@ footer code { color: var(--fg); }
   const noticeEl = $("notice");
   const hintEl = $("hint");
   const tipEl = $("tip");
+  const legendEl = $("legend");
   const btnStart = $("btn-start");
   const btnStop = $("btn-stop");
   const btnClear = $("btn-clear");
@@ -345,13 +374,14 @@ footer code { color: var(--fg); }
   const clearOut = $("clearance-out");
   const el = {
     angle: $("s-angle"), objects: $("s-objects"), sweeps: $("s-sweeps"),
-    noEcho: $("s-noecho"), age: $("s-age"),
+    sensor1: $("s-sensor1"), sensor2: $("s-sensor2"), age: $("s-age"),
     nearestDist: $("nearest-dist"), nearestText: $("nearest-text"),
   };
 
   const CONFIG = {
     mapCm: 200,            // replaced by the firmware's map_cm
     clearanceCm: 150,      // replaced by the firmware's clearance_cm
+    offset2: 180,          // replaced by the firmware's offset2 (sensor 2 faces servo angle + this)
     ringStepCm: 50,
     fadeMs: 4000,
     logMax: 20000,
@@ -359,7 +389,12 @@ footer code { color: var(--fg); }
     reconnectMs: 2000,
     tickMs: 250,
     tipPx: 24,
+    fullHeightPx: 600,     // ASSUMPTION: canvas height for the full circle (two sonars); the half circle keeps 440
+    halfHeightPx: 440,     // canvas height for the half circle (one sonar)
   };
+
+  // line colours by sensor (RGB, without alpha)
+  const RGB = { 1: "63, 185, 80", 2: "88, 166, 255" };
 
   const DEFAULT_TRIALS = [
     ["R1", 0, 50], ["R2", 0, 150], ["R3", 90, 50], ["R4", 90, 150], ["R5", 180, 50], ["R6", 180, 150],
@@ -373,12 +408,14 @@ footer code { color: var(--fg); }
   let mode = "idle";
   let homed = false;
   let testEnabled = false;
-  let sweepAngle = 90;
+  let fullCircle = false;   // true with two sonars: full 360 map instead of the half circle
+  let sweepAngle = 90;      // servo angle, for the sweep line(s)
   let lastRx = 0;
-  let stats = { total: 0, noEcho: 0, sweeps: 0 };
-  const points = [];     // readings drawn on the map: { angle, dist, seen }
-  const log = [];        // readings for CSV: { wall, espT, angle, dist }
-  let objects = [];      // latest pass: { angle, dist, n }
+  let stats = { total: 0, sweeps: 0 };
+  const sensorStats = { 1: { rx: 0, noEcho: 0 }, 2: { rx: 0, noEcho: 0 } };
+  const points = [];     // readings drawn on the map: { angle (map), dist, sensor, seen }
+  const log = [];        // readings for CSV: { wall, espT, sensor, angle (map), dist }
+  let objects = [];      // latest pass: { angle (map), dist, n, sensor }
   let clearance = null;  // { height, echoes: [...] }
   let pendingClearanceHeight = "";
   let tableDirty = true;
@@ -386,10 +423,12 @@ footer code { color: var(--fg); }
   let pendingId = null;
   let nextRowNo = 1;
 
-  // ---- geometry: angle 0 = left edge, 180 = right edge, arc opens upward ----
+  // ---- geometry ----
+  // Half circle (one sonar): angle 0 = left edge, 90 = top, 180 = right edge, arc opens upward.
+  // Full circle (two sonars): the same angles, and 270 = bottom. The centre is the middle of the canvas.
   const cx = () => canvas.width / 2;
-  const cy = () => canvas.height - 20;
-  const radius = () => cy() - 20;
+  const cy = () => (fullCircle ? canvas.height / 2 : canvas.height - 20);
+  const radius = () => (fullCircle ? canvas.height / 2 - 20 : cy() - 20);
 
   function polarToXY(angleDeg, distCm) {
     const r = (distCm / CONFIG.mapCm) * radius();
@@ -397,10 +436,12 @@ footer code { color: var(--fg); }
     return [cx() + r * Math.cos(theta), cy() - r * Math.sin(theta)];
   }
 
+  // Inverse of polarToXY. Returns angle in 0 to 360 and distance in cm.
   function xyToPolar(x, y) {
     const dx = x - cx();
     const dy = cy() - y;
-    const angle = 180 * (1 - Math.atan2(dy, dx) / Math.PI);
+    let angle = 180 * (1 - Math.atan2(dy, dx) / Math.PI);   // atan2 is -180..180, so this is 0..360
+    angle = ((angle % 360) + 360) % 360;
     const dist = (Math.hypot(dx, dy) / radius()) * CONFIG.mapCm;
     return { angle, dist };
   }
@@ -414,17 +455,22 @@ footer code { color: var(--fg); }
     for (let d = CONFIG.ringStepCm; d <= CONFIG.mapCm; d += CONFIG.ringStepCm) {
       const r = (d / CONFIG.mapCm) * radius();
       ctx.beginPath();
-      ctx.arc(cx(), cy(), r, Math.PI, 2 * Math.PI);
+      if (fullCircle) ctx.arc(cx(), cy(), r, 0, 2 * Math.PI);
+      else ctx.arc(cx(), cy(), r, Math.PI, 2 * Math.PI);
       ctx.stroke();
       ctx.fillText(`${d} cm`, cx() + 4, cy() - r - 2);
     }
-    for (let a = 0; a <= 180; a += 30) {
+    const spokes = fullCircle ? 12 : 7;     // every 30 degrees: 0..330, or 0..180
+    for (let i = 0; i < spokes; i++) {
+      const a = i * 30;
       const [x, y] = polarToXY(a, CONFIG.mapCm);
       ctx.beginPath();
       ctx.moveTo(cx(), cy());
       ctx.lineTo(x, y);
       ctx.stroke();
-      ctx.fillText(`${a}°`, x + (a === 0 ? -28 : a === 180 ? 6 : 0), y - 6);
+      const dx = a === 0 ? -28 : a === 180 ? 6 : 0;
+      const dy = a === 270 ? 14 : -6;      // the bottom label sits below its spoke
+      ctx.fillText(`${a}°`, x + dx, y + dy);
     }
   }
 
@@ -433,7 +479,7 @@ footer code { color: var(--fg); }
     for (const p of points) {
       const alpha = 1 - (now - p.seen) / CONFIG.fadeMs;
       const [x, y] = polarToXY(p.angle, p.dist);
-      ctx.fillStyle = `rgba(63, 185, 80, ${alpha.toFixed(3)})`;
+      ctx.fillStyle = `rgba(${RGB[p.sensor] || RGB[1]}, ${alpha.toFixed(3)})`;
       ctx.fillRect(x - 2, y - 2, 4, 4);
     }
   }
@@ -455,9 +501,9 @@ footer code { color: var(--fg); }
     ctx.lineWidth = 1;
   }
 
-  function drawSweepLine() {
-    const [x, y] = polarToXY(sweepAngle, CONFIG.mapCm);
-    ctx.strokeStyle = "rgba(63, 185, 80, 0.6)";
+  function drawSpoke(deg, sensor) {
+    const [x, y] = polarToXY(deg, CONFIG.mapCm);
+    ctx.strokeStyle = `rgba(${RGB[sensor]}, 0.6)`;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx(), cy());
@@ -466,12 +512,18 @@ footer code { color: var(--fg); }
     ctx.lineWidth = 1;
   }
 
+  // One line for the servo angle. With two sonars, a second line opposite it for sensor 2.
+  function drawSweepLines() {
+    drawSpoke(sweepAngle, 1);
+    if (fullCircle) drawSpoke((sweepAngle + CONFIG.offset2) % 360, 2);
+  }
+
   function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawGrid();
     drawPoints(performance.now());
     drawObjects();
-    drawSweepLine();
+    drawSweepLines();
     requestAnimationFrame(render);
   }
 
@@ -481,14 +533,26 @@ footer code { color: var(--fg); }
     return best;
   }
 
+  // Switches between the half circle (one sonar) and the full circle (two sonars).
+  function setLayout(full) {
+    fullCircle = full;
+    canvas.height = full ? CONFIG.fullHeightPx : CONFIG.halfHeightPx;
+    legendEl.hidden = !full;
+    $("row-sensor2").hidden = !full;
+    el.sensor2.hidden = !full;
+    $("legend-offset").textContent = String(CONFIG.offset2);
+  }
+
   // ---- messages from the ESP32 ----
   function onHello(m) {
     CONFIG.mapCm = m.map_cm || CONFIG.mapCm;
     CONFIG.clearanceCm = m.clearance_cm || CONFIG.clearanceCm;
+    if (typeof m.offset2 === "number") CONFIG.offset2 = m.offset2;
     testEnabled = !!m.test;
     testPanel.hidden = !testEnabled;
     $("fw").textContent = m.fw;
     $("build").textContent = m.build;
+    setLayout(m.sonars === 2);
     renderTrials();
   }
 
@@ -512,16 +576,19 @@ footer code { color: var(--fg); }
 
   function onReading(m) {
     const now = performance.now();
-    sweepAngle = m.angle;
+    sweepAngle = m.servo;
     lastRx = now;
     stats.total++;
+    const sensor = m.sensor === 2 ? 2 : 1;
     const noEcho = m.dist_cm < 0;
-    if (noEcho) stats.noEcho++;
-    log.push({ wall: Date.now(), espT: m.t, angle: m.angle, dist: m.dist_cm });
+    const sc = sensorStats[sensor];
+    sc.rx++;
+    if (noEcho) sc.noEcho++;
+    log.push({ wall: Date.now(), espT: m.t, sensor, angle: m.angle, dist: m.dist_cm });
     if (log.length > CONFIG.logMax) log.shift();
     tableDirty = true;
     if (!noEcho && m.dist_cm <= CONFIG.mapCm) {
-      points.push({ angle: m.angle, dist: m.dist_cm, seen: now });
+      points.push({ angle: m.angle, dist: m.dist_cm, sensor, seen: now });
     }
   }
 
@@ -655,15 +722,18 @@ footer code { color: var(--fg); }
     el.objects.textContent = String(objects.length);
   }
 
-  // Tap or hover a point on the map to read its polar position.
+  // Hover (mouse) shows an object's position. A tap on any point shows its polar position.
   function pointerToCanvas(ev) {
     const rect = canvas.getBoundingClientRect();
     const scale = canvas.width / rect.width;
     return { x: (ev.clientX - rect.left) * scale, y: (ev.clientY - rect.top) * scale, rect };
   }
 
-  function showTip(ev) {
+  // ASSUMPTION: a tap on empty map space shows its polar position, as the docs say ("tap any point").
+  // Before this change only objects showed a tip.
+  function showTip(ev, anyPoint) {
     const { x, y, rect } = pointerToCanvas(ev);
+    const scale = rect.width / canvas.width;
     let hit = null;
     let bestPx = CONFIG.tipPx;
     for (const o of objects) {
@@ -671,16 +741,25 @@ footer code { color: var(--fg); }
       const d = Math.hypot(ox - x, oy - y);
       if (d < bestPx) { bestPx = d; hit = o; }
     }
-    if (!hit) { tipEl.hidden = true; return; }
-    const scale = rect.width / canvas.width;
+    let text, px, py;
+    if (hit) {
+      [px, py] = polarToXY(hit.angle, hit.dist);
+      text = `${hit.angle.toFixed(1)}° · ${hit.dist} cm`;
+    } else {
+      if (!anyPoint) { tipEl.hidden = true; return; }
+      const p = xyToPolar(x, y);
+      if (p.dist > CONFIG.mapCm) { tipEl.hidden = true; return; }
+      [px, py] = [x, y];
+      text = `${p.angle.toFixed(1)}° · ${Math.round(p.dist)} cm`;
+    }
     tipEl.hidden = false;
-    tipEl.textContent = `${hit.angle.toFixed(1)}° · ${hit.dist} cm`;
-    tipEl.style.left = `${polarToXY(hit.angle, hit.dist)[0] * scale}px`;
-    tipEl.style.top = `${polarToXY(hit.angle, hit.dist)[1] * scale}px`;
+    tipEl.textContent = text;
+    tipEl.style.left = `${px * scale}px`;
+    tipEl.style.top = `${py * scale}px`;
   }
 
-  canvas.addEventListener("pointerdown", showTip);
-  canvas.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") showTip(ev); });
+  canvas.addEventListener("pointerdown", (ev) => showTip(ev, true));
+  canvas.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") showTip(ev, false); });
   canvas.addEventListener("pointerleave", () => { tipEl.hidden = true; });
 
   // ---- R1 test panel ----
@@ -832,6 +911,7 @@ footer code { color: var(--fg); }
       const tr = document.createElement("tr");
       const cells = [
         new Date(r.wall).toLocaleTimeString(),
+        String(r.sensor),
         `${r.angle}°`,
         r.dist < 0 ? "no echo" : `${r.dist} cm`,
       ];
@@ -845,11 +925,16 @@ footer code { color: var(--fg); }
     logBody.replaceChildren(frag);
   }
 
+  function sensorLine(s) {
+    return s.rx ? `${s.rx} readings · ${s.noEcho} no echo` : "–";
+  }
+
   function renderStats() {
     const now = performance.now();
     el.angle.textContent = `${sweepAngle}°`;
     el.sweeps.textContent = String(stats.sweeps);
-    el.noEcho.textContent = stats.total ? `${Math.round((100 * stats.noEcho) / stats.total)} %` : "–";
+    el.sensor1.textContent = sensorLine(sensorStats[1]);
+    el.sensor2.textContent = sensorLine(sensorStats[2]);
     el.age.textContent = lastRx ? `${((now - lastRx) / 1000).toFixed(1)} s ago` : "–";
     hintEl.hidden = stats.total > 0 || objects.length > 0;
     hintEl.textContent = mode === "idle" ? "Press Start Sweep to map the room" : "Sweeping… no objects yet";
@@ -861,9 +946,9 @@ footer code { color: var(--fg); }
   }
 
   btnExport.addEventListener("click", () => {
-    const lines = ["time_iso,esp_t_ms,angle_deg,dist_cm"];
+    const lines = ["time_iso,esp_t_ms,sensor,angle_deg,dist_cm"];
     for (const r of log) {
-      lines.push(`${new Date(r.wall).toISOString()},${r.espT},${r.angle},${r.dist}`);
+      lines.push(`${new Date(r.wall).toISOString()},${r.espT},${r.sensor},${r.angle},${r.dist}`);
     }
     saveText(lines.join("\n") + "\n", `sonar-mapper-readings_${stamp()}.csv`);
   });

@@ -21,22 +21,24 @@ static void broadcast(const char* text) {
   ws.textAll(text);
 }
 
-void webSendReading(int sweep, int angle, int dist, unsigned long t) {
-  char buf[120];
+void webSendReading(int sweep, int sensor, int mapAngle, int servoAngle, int dist, unsigned long t) {
+  char buf[200];
   snprintf(buf, sizeof buf,
-           "{\"type\":\"reading\",\"sweep\":%d,\"angle\":%d,\"dist_cm\":%d,\"t\":%lu}",
-           sweep, angle, dist, t);
+           "{\"type\":\"reading\",\"sweep\":%d,\"sensor\":%d,\"angle\":%d,\"servo\":%d,"
+           "\"dist_cm\":%d,\"t\":%lu}",
+           sweep, sensor, mapAngle, servoAngle, dist, t);
   broadcast(buf);
 }
 
 void webSendScan(const char* kind, int sweep, const SweepObject* objs, int n) {
-  static char buf[1200];
+  // up to MAX_SONARS * MAX_OBJECTS objects, about 50 bytes each
+  static char buf[2048];
   int len = snprintf(buf, sizeof buf,
                      "{\"type\":\"scan\",\"kind\":\"%s\",\"sweep\":%d,\"objects\":[", kind, sweep);
   for (int i = 0; i < n && len < (int)sizeof(buf) - 80; i++) {
     len += snprintf(buf + len, sizeof(buf) - len,
-                    "%s{\"angle\":%.1f,\"dist\":%d,\"n\":%d}",
-                    i ? "," : "", objs[i].angle, objs[i].dist, objs[i].samples);
+                    "%s{\"angle\":%.1f,\"dist\":%d,\"n\":%d,\"sensor\":%d}",
+                    i ? "," : "", objs[i].angle, objs[i].dist, objs[i].samples, objs[i].sensor);
   }
   snprintf(buf + len, sizeof(buf) - len, "]}");
   broadcast(buf);
@@ -108,7 +110,7 @@ static void handleCommand(const char* msg) {
   }
 
   if (strcmp(cmd, "start") == 0) {
-    if (!sweepStartContinuous()) webSendError("busy: wait for the current action");
+    if (!sweepStartSweep()) webSendError("busy: wait for the current action");
 
   } else if (strcmp(cmd, "stop") == 0) {
     sweepStop();
@@ -141,12 +143,12 @@ static void handleCommand(const char* msg) {
 static void onWsEvent(AsyncWebSocket*, AsyncWebSocketClient* client, AwsEventType type,
                       void* arg, uint8_t* data, size_t len) {
   if (type == WS_EVT_CONNECT) {
-    char buf[240];
+    char buf[320];
     snprintf(buf, sizeof buf,
              "{\"type\":\"hello\",\"build\":\"%s\",\"fw\":\"%s\",\"test\":%s,"
-             "\"map_cm\":%d,\"clearance_cm\":%d}",
+             "\"map_cm\":%d,\"clearance_cm\":%d,\"sonars\":%d,\"offset2\":%d}",
              BUILD_NAME, FW_VERSION, TEST_PANEL_ENABLED ? "true" : "false",
-             MAP_RANGE_CM, CLEARANCE_RANGE_CM);
+             MAP_RANGE_CM, CLEARANCE_RANGE_CM, NUM_SONARS, SONAR2_ANGLE_OFFSET_DEG);
     client->text(buf);
     sweepSendStatus();
     Serial.printf("WebSocket client %u connected\n", client->id());

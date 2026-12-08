@@ -7,7 +7,7 @@
 void sweepBegin();                              // attach servo, home to 90 degrees (once, at boot)
 void sweepLoop();                               // call every loop()
 
-bool sweepStartContinuous();                    // Start Sweep; false if busy
+bool sweepStartSweep();                         // Start Sweep: SWEEP_PASSES passes, then home; false if busy
 void sweepStop();                               // Stop; discards the partial pass and goes home
 bool sweepStartTest(const TestRequest& req);    // one 0-180 pass graded against a trial
 bool sweepStartClearance();                     // one 0-180 pass, lists echoes inside CLEARANCE_RANGE_CM

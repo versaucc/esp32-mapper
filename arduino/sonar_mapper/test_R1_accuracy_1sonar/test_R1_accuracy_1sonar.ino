@@ -17,6 +17,7 @@
 // Per-sketch identity (see config.h). This sketch shows the R1 test tools.
 const char* BUILD_NAME = "TEST_R1";
 bool TEST_PANEL_ENABLED = true;
+const int NUM_SONARS = 1;   // R1 is a one-sonar test
 
 void setup() {
   Serial.begin(SERIAL_BAUD);

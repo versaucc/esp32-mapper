@@ -8,7 +8,8 @@
 void webBegin();    // Wi-Fi, WebSocket and HTTP server
 void webLoop();
 
-void webSendReading(int sweep, int angle, int dist, unsigned long t);
+// mapAngle is the map angle (0 to 359); servoAngle is the raw servo angle.
+void webSendReading(int sweep, int sensor, int mapAngle, int servoAngle, int dist, unsigned long t);
 void webSendScan(const char* kind, int sweep, const SweepObject* objs, int n);
 void webSendStatus(const char* state, int angle, bool homed, int sweep);
 void webSendTestResult(const TestResult& r);
