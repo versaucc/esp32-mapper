@@ -424,15 +424,18 @@ footer code { color: var(--fg); }
   let nextRowNo = 1;
 
   // ---- geometry ----
-  // Half circle (one sonar): angle 0 = left edge, 90 = top, 180 = right edge, arc opens upward.
-  // Full circle (two sonars): the same angles, and 270 = bottom. The centre is the middle of the canvas.
+  // Angles increase counter-clockwise on screen: 0 = right edge, 90 = top, 180 = left edge, 270 = bottom.
+  // This matches the servo: as the servo angle rises, the sweep line turns counter-clockwise.
+  // ASSUMPTION: a rising servo angle is a counter-clockwise turn seen from above. If the bench shows
+  // otherwise, flip the sign of theta in polarToXY and xyToPolar (and the labels below).
+  // Half circle (one sonar): arc opens upward. Full circle (two sonars): centre is the middle of the canvas.
   const cx = () => canvas.width / 2;
   const cy = () => (fullCircle ? canvas.height / 2 : canvas.height - 20);
   const radius = () => (fullCircle ? canvas.height / 2 - 20 : cy() - 20);
 
   function polarToXY(angleDeg, distCm) {
     const r = (distCm / CONFIG.mapCm) * radius();
-    const theta = Math.PI * (1 - angleDeg / 180);
+    const theta = Math.PI * angleDeg / 180;
     return [cx() + r * Math.cos(theta), cy() - r * Math.sin(theta)];
   }
 
@@ -440,7 +443,7 @@ footer code { color: var(--fg); }
   function xyToPolar(x, y) {
     const dx = x - cx();
     const dy = cy() - y;
-    let angle = 180 * (1 - Math.atan2(dy, dx) / Math.PI);   // atan2 is -180..180, so this is 0..360
+    let angle = 180 * Math.atan2(dy, dx) / Math.PI;   // atan2 is -180..180, so this is folded into 0..360 below
     angle = ((angle % 360) + 360) % 360;
     const dist = (Math.hypot(dx, dy) / radius()) * CONFIG.mapCm;
     return { angle, dist };
@@ -468,7 +471,7 @@ footer code { color: var(--fg); }
       ctx.moveTo(cx(), cy());
       ctx.lineTo(x, y);
       ctx.stroke();
-      const dx = a === 0 ? -28 : a === 180 ? 6 : 0;
+      const dx = a === 0 ? 6 : a === 180 ? -28 : 0;   // 0 is now on the right, 180 on the left
       const dy = a === 270 ? 14 : -6;      // the bottom label sits below its spoke
       ctx.fillText(`${a}°`, x + dx, y + dy);
     }

@@ -52,9 +52,9 @@ The step-by-step user procedure is in [OPERATING_PROCEDURE.md](OPERATING_PROCEDU
 ## The page
 
 - **Controls:** Start Sweep, Stop, Clear Map, and Export readings CSV. Start is disabled until the sweep has finished and the servo is back at 90°. Stop is only enabled during a sweep.
-- **Map:** with two sensors, a full circle. 0° is on the left, 90° at the top, 180° on the right, and 270° at the bottom. Rings every 50 cm out to 2 m, and spokes every 30°. Sensor 1 dots are green and sensor 2 dots are blue. A legend under the map says which is which. There is one sweep line per sensor, opposite each other. Recent readings fade after 4 s. Objects are drawn as circles with their distance, and the nearest object is amber and larger.
+- **Map:** with two sensors, a full circle. Angles run counter-clockwise: 0° is on the right, 90° at the top, 180° on the left, and 270° at the bottom, so the map turns the same way as the servo. Rings every 50 cm out to 2 m, and spokes every 30°. Sensor 1 dots are green and sensor 2 dots are blue. A legend under the map says which is which. There is one sweep line per sensor, opposite each other. Recent readings fade after 4 s. Objects are drawn as circles with their distance, and the nearest object is amber and larger.
 - **Empty map:** shows "Press Start Sweep to map the room", or "Sweeping… no objects yet" during a sweep.
-- **Nearest object:** the distance in large text, and the angle measured from the left edge of the map. It considers objects from both sensors.
+- **Nearest object:** the distance in large text, and the angle measured counter-clockwise from the right edge of the map (0°). It considers objects from both sensors.
 - **Objects table:** every object from the latest pass, from both sensors.
 - **Latest readings table:** the last 15 readings, with the sensor number, the map angle, and the distance. "no echo" where the sensor got nothing back.
 - **Sensor status:** one line per sensor with the readings received and the no-echo count. A dead or miswired sensor shows up here as a count that does not grow, or as no-echo on every reading.
@@ -170,3 +170,4 @@ These are marked `// ASSUMPTION:` in the code:
 - The firmware version letter (`FW_VERSION`) is `-b`.
 - The full-circle map is drawn on a 600 px tall canvas (`fullHeightPx` in `web_page.h`).
 - A tap on empty map space shows its polar position (`showTip` in `web_page.h`).
+- A rising servo angle is a counter-clockwise turn seen from above, so the map draws angles counter-clockwise (`polarToXY` in `web_page.h`). If the bench shows the map mirrored, flip the sign there.
